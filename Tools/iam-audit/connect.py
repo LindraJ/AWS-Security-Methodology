@@ -38,5 +38,14 @@ if __name__ == "__main__":
     identity = roleSession.client("sts").get_caller_identity()
     
     rows = generateReport.credReport(roleSession)
+    
+    aaResults = {}
     for row in rows:
-        print(row["user"], row["mfa_active"])
+        if (row["user"] == "<root_account>"):
+            continue
+        else:
+            aa = generateReport.accessAdvisorReport(roleSession,row["arn"], config["accessAdvisor"]["granularity"])
+            aaResults[row["user"]] = aa
+
+    for user, aa in aaResults.items():
+        print(user, aa.get("JobStatus"))
