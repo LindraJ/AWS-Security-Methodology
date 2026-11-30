@@ -1,51 +1,82 @@
+"""
+connect.py
+Loads the config, signs in as the read-only audit role, and (when run directly)
+collects the audit data: Credential Report, Access Advisor, and policies per user.
+"""
 import boto3
 import json
-import generateReport
+import generateReport  # TODO: move the main flow into main.py so connect.py only connects
+
 
 def configSettings():
-     # 1. Read the config
+    """Read config.json once and return it as a dictionary."""
+    # config.json holds personal values (profile, role ARN) and stays out of
+    # GitHub through .gitignore. config.example.json is the public copy.
     with open("config.json") as f:
         config = json.load(f)
     return config
 
-def getRoleSession(profile, arn, nameSession):
 
-    # 2. Sign in wth sso
+def getRoleSession(profile, arn, nameSession):
+    """Sign in with SSO, assume the audit role, and return a session that acts AS that role."""
+
+    # 1. Sign in as the SSO identity. An explicit Session means WE choose the identity,
+    #    instead of boto3 guessing from defaults.
     session = boto3.Session(profile_name=profile)
     sts = session.client("sts")
 
-    # 3. Assume the audit role
+    # 2. Ask STS to assume the audit role. RoleSessionName is a name tag
+    #    that shows up in CloudTrail (who was using the role).
     response = sts.assume_role(RoleArn=arn, RoleSessionName=nameSession)
 
-    # 4. Put on the role's badge
+    # 3. Put on the role's badge: a new session made from the temporary credentials.
+    #    Assuming a role SWAPS permissions (it doesn't add them), so everything
+    #    made from roleSession is read-only, like the role.
+    #    Never print these credentials.
     creds = response["Credentials"]
     roleSession = boto3.Session(
         aws_access_key_id=creds["AccessKeyId"],
         aws_secret_access_key=creds["SecretAccessKey"],
         aws_session_token=creds["SessionToken"],
     )
+    # Credentials expire (about 1 hour); call this function again for fresh ones.
     return roleSession
 
 
 if __name__ == "__main__":
+    # Runs only when this file is run directly, not when it's imported.
+
+    # Load the config once, at the top, and pass values down.
     config = configSettings()
-    
+
+    allPolicies = {}  # username -> that user's policies (from userPolicies)
+
     myProfile = config["connection"]["profileName"]
     roleARN = config["connection"]["roleArn"]
     sessionName = config["connection"]["sessionName"]
-    
+
+    # Sign in and become the read-only audit role.
     roleSession = getRoleSession(myProfile, roleARN, sessionName)
     identity = roleSession.client("sts").get_caller_identity()
-    
+
+    # Collect the Credential Report: one row per user, including <root_account>.
     rows = generateReport.credReport(roleSession)
-    
-    aaResults = {}
+
+    # Access Advisor per user: which services they actually used.
+    aaResults = {}  # username -> Access Advisor result
     for row in rows:
-        if (row["user"] == "<root_account>"):
+        # Access Advisor rejects the root ARN (InvalidInput), so skip root.
+        # Root is still covered by the Credential Report columns.
+        if row["user"] == "<root_account>":
             continue
         else:
-            aa = generateReport.accessAdvisorReport(roleSession,row["arn"], config["accessAdvisor"]["granularity"])
+            aa = generateReport.accessAdvisorReport(roleSession, row["arn"], config["accessAdvisor"]["granularity"])
             aaResults[row["user"]] = aa
 
+    # Policies per user: direct managed/inline, plus each group's managed/inline.
+    # Note: the user list comes from aaResults; looping over rows (skipping root)
+    # would keep this independent of Access Advisor. Fix when building main.py.
     for user, aa in aaResults.items():
-        print(user, aa.get("JobStatus"))
+        allPolicies[user] = generateReport.userPolicies(roleSession, user)
+
+    print(allPolicies)
