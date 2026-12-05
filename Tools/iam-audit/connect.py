@@ -5,8 +5,7 @@ collects the audit data: Credential Report, Access Advisor, and policies per use
 """
 import boto3
 import json
-import generateReport  # TODO: move the main flow into main.py so connect.py only connects
-
+import generateReport, findings  # TODO: move the main flow into main.py so connect.py only connects
 
 def configSettings():
     """Read config.json once and return it as a dictionary."""
@@ -79,4 +78,4 @@ if __name__ == "__main__":
     for user, aa in aaResults.items():
         allPolicies[user] = generateReport.userPolicies(roleSession, user)
 
-    print(allPolicies)
+    findings.policyFindings(allPolicies)
