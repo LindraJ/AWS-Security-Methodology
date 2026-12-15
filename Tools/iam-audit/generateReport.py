@@ -8,7 +8,7 @@ import csv
 
 
 def credReport(session):
-    """Generate the IAM Credential Report and return it as a list of rows (one dict per user)."""
+    """Generate the IAM Credential Report and return (rows, GeneratedTime): one dict per user, plus when AWS made the report."""
     iamConnection = session.client("iam")
 
     # Ask AWS to build the report. State starts as STARTED / INPROGRESS.
@@ -31,11 +31,14 @@ def credReport(session):
         textCredReport = rawCredReport.decode("utf-8")
         credReportLines = textCredReport.splitlines()
         returnedCredReport = csv.DictReader(credReportLines)
-        # list() so the rows can be looped more than once (DictReader is one-pass)
-        return list(returnedCredReport)
+        # Two values back (a tuple): the rows, and when AWS made the report.
+        # list() so the rows can be looped more than once (DictReader is one-pass).
+        # GeneratedTime matters because AWS reuses a report for up to 4 hours.
+        return list(returnedCredReport), credReport["GeneratedTime"]
     else:
         print("Report not ready after 3 tries.")
-        return []
+        # Same shape as above (rows, time) so the caller can always unpack two values.
+        return [], None
 
 
 def accessAdvisorReport(session, arn, granularity):
@@ -65,8 +68,8 @@ def accessAdvisorReport(session, arn, granularity):
         
     
 
+   
     # Every path returns a dict, so the caller always gets the same type.
-        # Every path returns a dict, so the caller always gets the same type.
     if user["JobStatus"] == "COMPLETED":
         # Results come back in pages. get_service_last_accessed_details has NO
         # paginator (can_paginate is False), so page by hand.

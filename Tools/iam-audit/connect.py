@@ -5,7 +5,8 @@ collects the audit data: Credential Report, Access Advisor, and policies per use
 """
 import boto3
 import json
-import generateReport, findings  # TODO: move the main flow into main.py so connect.py only connects
+import generateReport, findings # TODO: move the main flow into main.py so connect.py only connects
+import csv
 
 def configSettings():
     """Read config.json once and return it as a dictionary."""
@@ -65,8 +66,9 @@ if __name__ == "__main__":
     roleSession = getRoleSession(myProfile, roleARN, sessionName)
     identity = roleSession.client("sts").get_caller_identity()
 
-    # Collect the Credential Report: one row per user, including <root_account>.
-    rows = generateReport.credReport(roleSession)
+       # Collect the Credential Report: one row per user, including <root_account>,
+    # plus the time AWS generated it (used to name and date the CSV).
+    rows, generatedTime = generateReport.credReport(roleSession)
 
     # Access Advisor per user: which services they actually used.
     aaResults = {}  # username -> Access Advisor result
@@ -96,8 +98,29 @@ if __name__ == "__main__":
     # + makes one new flat list (extend would change the first list in place and return None).
     # This combined list becomes the CSV in Stage 6.
     extendedFindings = credReportFindings + policyFindings + aaFindings
+    
+    
+    # Stage 6: write every finding to a dated CSV.
+    # The file is named after the report's GeneratedTime (UTC), so each new report
+    # gets its own file and runs can be compared week to week.
+    # Windows doesn't allow ':' in file names, so swap ':' for '_' and the space
+    # for 'T' (ISO style), drop the '+00:00', and mark UTC with 'Z'.
+    generatedTime = str(generatedTime)
+    newGeneratedTime = generatedTime.replace(":","_")
+    newGeneratedTime = newGeneratedTime.replace(" ","T")
 
-    print(extendedFindings)  # for testing; the CSV replaces this in Stage 6
+    # .csv matters for more than Excel: *.csv in .gitignore keeps findings
+    # (real usernames and gaps) out of GitHub.
+    # newline='' lets the csv module handle line endings; without it, Windows
+    # doubles them and Excel shows a blank row between findings.
+    with open(f'iamAudit{newGeneratedTime[:-6]}Z.csv', 'w', newline='') as csvfile:
+        # Column names. The four finding keys, plus the report time.
+        fieldnames = ['type', 'name', 'check', 'detail', 'reportTimeUTC']
+        # restval fills any column a finding doesn't have (reportTimeUTC),
+        # so every row carries the report time and stays dated if runs get combined.
+        writer = csv.DictWriter(csvfile, fieldnames=fieldnames, restval=generatedTime)
+        writer.writeheader()                # first row: the column names
+        writer.writerows(extendedFindings)  # one row per finding
     
     
     
