@@ -62,9 +62,26 @@ def accessAdvisorReport(session, arn, granularity):
             JobId=ticket["JobId"]
         )
         retries += 1
+        
+    
 
     # Every path returns a dict, so the caller always gets the same type.
+        # Every path returns a dict, so the caller always gets the same type.
     if user["JobStatus"] == "COMPLETED":
+        # Results come back in pages. get_service_last_accessed_details has NO
+        # paginator (can_paginate is False), so page by hand.
+        # Marker = a bookmark: each response's Marker goes into the next call.
+        # Without this, an admin's list stopped at the G's (162 found vs 379 real).
+        pages = []
+        pages.extend(user["ServicesLastAccessed"])  # save page 1 before user gets replaced
+        while user['IsTruncated'] == True:          # True = more pages left
+            user = iamConnection.get_service_last_accessed_details(
+            JobId=ticket["JobId"],
+            Marker=user["Marker"]                   # capital M (boto3 is case-sensitive)
+            )
+            pages.extend(user["ServicesLastAccessed"])  # extend, not append: one flat list
+        # Put the full list back so findings gets one response with everything.
+        user['ServicesLastAccessed'] = pages
         return user  # full response: keeps job dates as audit evidence
     elif user["JobStatus"] == "IN_PROGRESS":
         print('Your job status is still in progress after 3 tries. Try again later')

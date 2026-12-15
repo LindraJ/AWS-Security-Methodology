@@ -10,6 +10,7 @@
     "adminARNPolicy":"arn:aws:iam::aws:policy/AdministratorAccess",
     "filter":{
         "daysToBeOldKey": 90,
-        "daysUnused": 45
+        "daysUnused": 45,
+        "daysServiceUnused": 90
     }
 }

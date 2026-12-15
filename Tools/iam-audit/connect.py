@@ -58,6 +58,7 @@ if __name__ == "__main__":
     # Set both to 0 to test: every active key then counts as old and unused.
     unusedDays = config["filter"]["daysUnused"]        # key not used in this many days -> Key_Unused
     oldKeyDays = config["filter"]["daysToBeOldKey"]    # key not rotated in this many days -> Old_Key
+    serviceUnusedDays = config["filter"]["daysServiceUnused"]  # service not used in this many days -> Service_Unused
     
     
     # Sign in and become the read-only audit role.
@@ -91,10 +92,10 @@ if __name__ == "__main__":
     # Variables aren't named "findings": that would replace the findings module.
     credReportFindings = findings.credReportFindings(rows, unusedDays, oldKeyDays)  # checks 1 and 6
     policyFindings = findings.policyFindings(allPolicies, adminName)                # checks 2 to 5
-
+    aaFindings = findings.aaFindings(aaResults, serviceUnusedDays)                  # check 7
     # + makes one new flat list (extend would change the first list in place and return None).
-    # Check 7 (Access Advisor) gets added here too. This list becomes the CSV in Stage 6.
-    extendedFindings = credReportFindings + policyFindings
+    # This combined list becomes the CSV in Stage 6.
+    extendedFindings = credReportFindings + policyFindings + aaFindings
 
     print(extendedFindings)  # for testing; the CSV replaces this in Stage 6
     

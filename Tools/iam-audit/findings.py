@@ -6,7 +6,7 @@ so each one becomes one row in the CSV and Excel can filter by any column.
 """
 import datetime
 
-
+today = datetime.date.today()
 def credReportFindings(report, unusedDays, oldKeyDays):
     """Checks from the Credential Report: MFA off (check 1) and old/unused access keys (check 6)."""
     findings = []
@@ -99,4 +99,45 @@ def policyFindings(policies, adminName):
                 findings.append({"type": "group","name": group, "check":  "Inline_On_Group", "detail" : "Group has an inline policy"})
                 reportedGroups.add(group)
 
+    return findings
+
+def aaFindings(aaResults, serviceUnusedDays):
+    """Check 7, from Access Advisor: services a user is allowed to use but hasn't used.
+
+    aaResults: {username: Access Advisor response}, all pages already joined
+               (generateReport handles IsTruncated/Marker).
+    One summary finding per user (count + first 3 names), so an admin with
+    hundreds of unused services is one row, not hundreds.
+    """
+    findings = []
+
+    # Cutoff once, before the loop. Used on or before this date = unused.
+    today = datetime.date.today()
+    unusedServiceCutoff = today - datetime.timedelta(days=serviceUnusedDays)
+
+    # Keys of aaResults are the usernames.
+    for key in aaResults:
+        unused = []
+
+        # Access Advisor only lists services the user HAS permission for,
+        # so an empty list (no permissions) adds nothing.
+        for service in aaResults[key]['ServicesLastAccessed']:
+            # Never-used services leave out 'LastAuthenticated' entirely,
+            # so .get() returns None instead of a KeyError.
+            if service.get('LastAuthenticated') == None:
+                unused.append(service['ServiceName'])
+            else:
+                # Already a datetime with a timezone (tzutc), not a string:
+                # .date() turns it into a plain date to compare with the cutoff.
+                lastUsed = service['LastAuthenticated'].date()
+                if lastUsed <= unusedServiceCutoff:
+                    unused.append(service['ServiceName'])
+
+        # Nothing unused: no finding for this user.
+        if unused == []:
+            continue
+        else:
+            # The tool flags for review; a person decides. Some services are
+            # used rarely on purpose (disaster recovery, quarterly jobs).
+            findings.append({"type": "user","name": key, "check":  "Service_Unused", "detail" : f"User has not used {len(unused)} services for {serviceUnusedDays}+ days. Here are a few: {', '.join(unused[:3])}"})
     return findings
